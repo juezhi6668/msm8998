@@ -3476,6 +3476,11 @@ struct bpf_sock_ops {
 	__u64 bytes_received;
 	__u64 bytes_acked;
 	__bpf_md_ptr(struct bpf_sock *, sk);
+	/* [skb_data, skb_data_end) covers the whole TCP header. */
+	__bpf_md_ptr(void *, skb_data);
+	__bpf_md_ptr(void *, skb_data_end);
+	__u32 skb_len;		/* The total length of a packet. */
+	__u32 skb_tcp_flags;	/* tcp_flags of the header. */
 };
 
 /* Definitions for bpf_sock_ops_cb_flags */
