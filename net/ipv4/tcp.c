@@ -3362,6 +3362,15 @@ static int do_tcp_getsockopt(struct sock *sk, int level,
 	return 0;
 }
 
+bool tcp_bpf_bypass_getsockopt(int level, int optname)
+{
+	/* 4.4 backport: TCP_ZEROCOPY_RECEIVE does not exist here, so there
+	 * is no optimized getsockopt path that needs to bypass the lock.
+	 */
+	return false;
+}
+EXPORT_SYMBOL(tcp_bpf_bypass_getsockopt);
+
 int tcp_getsockopt(struct sock *sk, int level, int optname, char __user *optval,
 		   int __user *optlen)
 {

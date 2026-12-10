@@ -466,7 +466,7 @@ VTS_ATTR(dbg_target, 0444, NULL);
 
 static struct attribute *vts_attrs[] = {
 	&vts_attr_dclick_switch.attr,
-	&vts_attr_dclick_proximity.attr,
+	&vts_attr_dclick_proximity_switch.attr,
 	&vts_attr_dclick_lcd_state.attr,
 	&vts_attr_app_name.attr,
 	&vts_attr_dbg_target.attr,

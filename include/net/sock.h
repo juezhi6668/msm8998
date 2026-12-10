@@ -1132,6 +1132,9 @@ struct proto {
 	struct cg_proto		*(*proto_cgroup)(struct mem_cgroup *memcg);
 #endif
 	int			(*diag_destroy)(struct sock *sk, int err);
+
+	bool			(*bpf_bypass_getsockopt)(int level,
+							 int optname);
 };
 
 int proto_register(struct proto *prot, int alloc_slab);

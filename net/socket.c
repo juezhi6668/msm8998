@@ -60,6 +60,7 @@
 
 #include <linux/mm.h>
 #include <linux/socket.h>
+#include <linux/indirect_call_wrapper.h>
 #include <linux/file.h>
 #include <linux/net.h>
 #include <linux/interrupt.h>
@@ -1817,6 +1818,9 @@ SYSCALL_DEFINE4(recv, int, fd, void __user *, ubuf, size_t, size,
  *	Set a socket option. Because we don't know the option lengths we have
  *	to pass the user mode parameter for the protocols to sort out.
  */
+
+INDIRECT_CALLABLE_DECLARE(bool tcp_bpf_bypass_getsockopt(int level,
+							 int optname));
 
 SYSCALL_DEFINE5(setsockopt, int, fd, int, level, int, optname,
 		char __user *, optval, int, optlen)
