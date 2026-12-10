@@ -3488,7 +3488,10 @@ struct bpf_sock_ops {
 #define BPF_SOCK_OPS_RETRANS_CB_FLAG	(1<<1)
 #define BPF_SOCK_OPS_STATE_CB_FLAG	(1<<2)
 #define BPF_SOCK_OPS_RTT_CB_FLAG	(1<<3)
-#define BPF_SOCK_OPS_ALL_CB_FLAGS       0xF		/* Mask of all currently
+#define BPF_SOCK_OPS_PARSE_HDR_OPT_CB_FLAG	(1<<4)
+#define BPF_SOCK_OPS_HDR_OPT_LEN_CB_FLAG	(1<<5)
+#define BPF_SOCK_OPS_WRITE_HDR_OPT_CB_FLAG	(1<<6)
+#define BPF_SOCK_OPS_ALL_CB_FLAGS       0x7F		/* Mask of all currently
 							 * supported cb flags
 							 */
 
@@ -3545,6 +3548,12 @@ enum {
 					 */
 	BPF_SOCK_OPS_RTT_CB,		/* Called on every RTT.
 					 */
+	BPF_SOCK_OPS_PARSE_HDR_OPT_CB,	/* Parse the header option. */
+	BPF_SOCK_OPS_HDR_OPT_LEN_CB,	/* Reserve space for writing the
+					 * header option later in
+					 * BPF_SOCK_OPS_WRITE_HDR_OPT_CB.
+					 */
+	BPF_SOCK_OPS_WRITE_HDR_OPT_CB,	/* Write the header options. */
 };
 
 /* List of TCP states. There is a build check in net/ipv4/tcp.c to detect
@@ -3571,6 +3580,15 @@ enum {
 
 #define TCP_BPF_IW		1001	/* Set TCP initial congestion window */
 #define TCP_BPF_SNDCWND_CLAMP	1002	/* Set sndcwnd_clamp */
+
+enum {
+	TCP_BPF_SYN		= 1005,	/* Copy the TCP header */
+	TCP_BPF_SYN_IP		= 1006,	/* Copy the IP[46] and TCP header */
+	TCP_BPF_SYN_MAC		= 1007,	/* Copy the MAC, IP[46], and TCP header */
+};
+
+/* Flags for bpf_load_hdr_opt() */
+#define BPF_LOAD_HDR_OPT_TCP_SYN	(1ULL << 0)
 
 struct bpf_perf_event_value {
 	__u64 counter;
