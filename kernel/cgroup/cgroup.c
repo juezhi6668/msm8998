@@ -1776,6 +1776,14 @@ static int parse_cgroup_root_flags(char *data, unsigned int *root_flags)
 			continue;
 		}
 
+		/* Android 17 init mounts cgroup2 with these 5.x options.
+		 * 4.4 has no recursive-protection / local-events machinery;
+		 * accept them as no-op so the mount (and apexd) succeeds.
+		 */
+		if (!strcmp(token, "memory_recursiveprot") ||
+		    !strcmp(token, "memory_localevents"))
+			continue;
+
 		pr_err("cgroup2: unknown option \"%s\"\n", token);
 		return -EINVAL;
 	}
