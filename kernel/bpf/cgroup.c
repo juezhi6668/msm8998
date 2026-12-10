@@ -23,6 +23,12 @@
 DEFINE_STATIC_KEY_ARRAY_FALSE(cgroup_bpf_enabled_key, MAX_BPF_ATTACH_TYPE);
 EXPORT_SYMBOL(cgroup_bpf_enabled_key);
 
+/* Upstream stores this in struct bpf_cg_run_ctx; 4.4 has no run_ctx, so keep
+ * the syscall retval in a per-CPU slot. BPF_PROG_RUN_ARRAY_FLAGS runs with
+ * preemption disabled, which makes this safe.
+ */
+DEFINE_PER_CPU(int, bpf_cg_retval);
+
 /**
  * cgroup_bpf_put() - put references of all bpf programs
  * @cgrp: the cgroup to modify
@@ -661,6 +667,16 @@ int __cgroup_bpf_run_filter_sock_addr_flags(struct sock *sk,
 	ret = BPF_PROG_RUN_ARRAY_FLAGS(cgrp->bpf.effective[type], &ctx,
 				       BPF_PROG_RUN, flags);
 
+	/* bpf_set_retval(-errno) + return 0 means: deny with that errno.
+	 * A non-error retval cannot be propagated through this hook.
+	 */
+	if (ret != 1) {
+		int retval = this_cpu_read(bpf_cg_retval);
+
+		if (retval)
+			return retval;
+	}
+
 	return ret == 1 ? 0 : -EPERM;
 }
 EXPORT_SYMBOL(__cgroup_bpf_run_filter_sock_addr_flags);
@@ -726,6 +742,30 @@ int __cgroup_bpf_check_dev_permission(short dev_type, u32 major, u32 minor,
 }
 EXPORT_SYMBOL(__cgroup_bpf_check_dev_permission);
 
+BPF_CALL_0(bpf_get_retval)
+{
+	return this_cpu_read(bpf_cg_retval);
+}
+
+static const struct bpf_func_proto bpf_get_retval_proto = {
+	.func		= bpf_get_retval,
+	.gpl_only	= false,
+	.ret_type	= RET_INTEGER,
+};
+
+BPF_CALL_1(bpf_set_retval, int, retval)
+{
+	this_cpu_write(bpf_cg_retval, retval);
+	return 0;
+}
+
+static const struct bpf_func_proto bpf_set_retval_proto = {
+	.func		= bpf_set_retval,
+	.gpl_only	= false,
+	.ret_type	= RET_INTEGER,
+	.arg1_type	= ARG_ANYTHING,
+};
+
 static const struct bpf_func_proto *
 cgroup_base_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 {
@@ -738,6 +778,10 @@ cgroup_base_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 		return &bpf_get_current_cgroup_id_proto;
 	case BPF_FUNC_perf_event_output:
 		return &bpf_event_output_data_proto;
+	case BPF_FUNC_get_retval:
+		return &bpf_get_retval_proto;
+	case BPF_FUNC_set_retval:
+		return &bpf_set_retval_proto;
 	default:
 		return bpf_base_func_proto(func_id, prog);
 	}

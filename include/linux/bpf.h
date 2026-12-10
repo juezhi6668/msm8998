@@ -743,6 +743,7 @@ int bpf_prog_array_copy(struct bpf_prog_array *old_array,
 		u32 _ret = 1;						\
 		u32 func_ret;						\
 		preempt_disable();					\
+		this_cpu_write(bpf_cg_retval, 0);			\
 		rcu_read_lock();					\
 		_array = rcu_dereference(array);			\
 		if (unlikely(!_array))				\
@@ -792,6 +793,7 @@ _out:							\
 
 #ifdef CONFIG_BPF_SYSCALL
 DECLARE_PER_CPU(int, bpf_prog_active);
+DECLARE_PER_CPU(int, bpf_cg_retval);
 
 #define BPF_PROG_TYPE(_id, _name, prog_ctx_type, kern_ctx_type) \
 	extern const struct bpf_prog_ops _name ## _prog_ops; \
@@ -1206,6 +1208,7 @@ extern const struct bpf_func_proto bpf_tail_call_proto;
 extern const struct bpf_func_proto bpf_ktime_get_ns_proto;
 extern const struct bpf_func_proto bpf_ktime_get_boot_ns_proto;
 extern const struct bpf_func_proto bpf_get_current_pid_tgid_proto;
+extern const struct bpf_func_proto bpf_get_ns_current_pid_tgid_proto;
 extern const struct bpf_func_proto bpf_get_current_uid_gid_proto;
 extern const struct bpf_func_proto bpf_get_current_comm_proto;
 extern const struct bpf_func_proto bpf_skb_vlan_push_proto;
