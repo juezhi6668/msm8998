@@ -1163,7 +1163,7 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 	memcpy(&tmp, utsname(), sizeof(tmp));
     for (i = 0; i < ARRAY_SIZE(fake_comm); i++) {
 		if (!strncmp(comm, fake_comm[i].name, fake_comm[i].len)) {
-			strscpy(tmp.release, "5.10.253",
+			strscpy(tmp.release, "5.15.211",
 				sizeof(tmp.release));
 			break;
 		}
