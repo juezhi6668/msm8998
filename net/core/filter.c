@@ -5570,6 +5570,11 @@ static bool sock_ops_is_valid_access(int off, int size,
 			if (size != sizeof(__u64))
 				return false;
 			break;
+		case offsetof(struct bpf_sock_ops, sk):
+			if (size != sizeof(__u64))
+				return false;
+			info->reg_type = PTR_TO_SOCKET_OR_NULL;
+			break;
 		default:
 			if (size != size_default)
 				return false;
@@ -6495,6 +6500,45 @@ static u32 sock_ops_convert_ctx_access(enum bpf_access_type type,
 				      offsetof(OBJ, OBJ_FIELD));	      \
 	} while (0)
 
+#define SOCK_OPS_GET_SK()							      \
+	do {										      \
+		int fullsock_reg = si->dst_reg, reg = BPF_REG_9, jmp = 1;     \
+		if (si->dst_reg == reg || si->src_reg == reg)		      \
+			reg--;								      \
+		if (si->dst_reg == reg || si->src_reg == reg)		      \
+			reg--;								      \
+		if (si->dst_reg == si->src_reg) {				      \
+			*insn++ = BPF_STX_MEM(BPF_DW, si->src_reg, reg,	      \
+					      offsetof(struct bpf_sock_ops_kern,	      \
+					      temp));					      \
+			fullsock_reg = reg;					      \
+			jmp += 2;						      \
+		}									      \
+		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(			      \
+							struct bpf_sock_ops_kern,	     \
+							is_fullsock),			      \
+					      fullsock_reg, si->src_reg,		      \
+					      offsetof(struct bpf_sock_ops_kern,	      \
+						       is_fullsock));		      \
+		*insn++ = BPF_JMP_IMM(BPF_JEQ, fullsock_reg, 0, jmp);	      \
+		if (si->dst_reg == si->src_reg)				      \
+			*insn++ = BPF_LDX_MEM(BPF_DW, reg, si->src_reg,	      \
+					      offsetof(struct bpf_sock_ops_kern,	      \
+					      temp));					      \
+		*insn++ = BPF_LDX_MEM(BPF_FIELD_SIZEOF(			      \
+							struct bpf_sock_ops_kern,	     \
+							sk),				      \
+					      si->dst_reg, si->src_reg,		      \
+					      offsetof(struct bpf_sock_ops_kern,	      \
+						       sk));				      \
+		if (si->dst_reg == si->src_reg) {				      \
+			*insn++ = BPF_JMP_IMM(BPF_JA, 0, 0, 1);					      \
+			*insn++ = BPF_LDX_MEM(BPF_DW, reg, si->src_reg,	      \
+					      offsetof(struct bpf_sock_ops_kern,	      \
+					      temp));					      \
+		}									      \
+	} while (0)
+
 #define SOCK_OPS_GET_TCP_SOCK_FIELD(FIELD) \
 		SOCK_OPS_GET_FIELD(FIELD, FIELD, struct tcp_sock)
 
@@ -6681,6 +6725,10 @@ static u32 sock_ops_convert_ctx_access(enum bpf_access_type type,
 				      si->dst_reg, si->src_reg,
 				      offsetof(struct bpf_sock_ops_kern,
 					       is_fullsock));
+		break;
+
+	case offsetof(struct bpf_sock_ops, sk):
+		SOCK_OPS_GET_SK();
 		break;
 
 	case offsetof(struct bpf_sock_ops, state):
