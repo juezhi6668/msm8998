@@ -626,4 +626,18 @@ source "drivers/misc/mic/Kconfig"
 source "drivers/misc/genwqe/Kconfig"
 source "drivers/misc/echo/Kconfig"
 source "drivers/misc/cxl/Kconfig"
+config OPLUS_HEALTHINFO
+	bool "Minimal /proc/oplus_healthinfo (OPPO performance HAL ABI)"
+	default y
+	help
+	  Provides /proc/oplus_healthinfo/cpu_loading, the node the OPPO
+	  performance HAL (vendor-oplus-hardware-performance-V1-service)
+	  reads to serve android.os.PerformanceManager.getHICpuLoading().
+
+	  The vendor driver is closed source - the OSS release only carries
+	  a dangling symlink into vendor/oplus/kernel/oplus_performance/.
+	  This is a minimal reimplementation of the ABI the framework
+	  expects, derived from fs/proc/stat.c counters. Without it the CPU
+	  usage card in PhoneManager's performance panel stays empty.
+
 endmenu
