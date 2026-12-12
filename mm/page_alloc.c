@@ -62,6 +62,7 @@
 #include <linux/hugetlb.h>
 #include <linux/sched/rt.h>
 #include <linux/page_owner.h>
+#include <trace/hooks/vmscan.h>
 #include <linux/kthread.h>
 #include <linux/psi.h>
 
@@ -2753,6 +2754,10 @@ try_this_zone:
 		page = buffered_rmqueue(ac->preferred_zone, zone, order,
 				gfp_mask, alloc_flags, ac->migratetype);
 		if (page) {
+#ifdef CONFIG_HYBRIDSWAP_SWAPD
+			trace_android_vh_rmqueue(ac->preferred_zone, zone, order,
+					gfp_mask, alloc_flags, ac->migratetype);
+#endif
 			if (prep_new_page(page, order, gfp_mask, alloc_flags))
 				goto try_this_zone;
 

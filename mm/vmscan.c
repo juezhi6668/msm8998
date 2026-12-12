@@ -44,6 +44,22 @@
 #include <linux/delayacct.h>
 #include <linux/sysctl.h>
 #include <linux/oom.h>
+#ifdef CONFIG_HYBRIDSWAP_SWAPD
+/* OPPO hybridswap：后台回收线程用更高的 swappiness 主动扫描匿名页 */
+static int hybridswapd_swappiness = 200;
+
+static inline bool current_is_swapd(void)
+{
+	return (strncmp(current->comm, "hybridswapd:",
+			sizeof("hybridswapd:") - 1) == 0);
+}
+
+/* 由 hybridswap 覆盖；未启用时恒为 false */
+bool __weak free_swap_is_low(void)
+{
+	return false;
+}
+#endif
 #include <linux/prefetch.h>
 #include <linux/printk.h>
 #include <linux/psi.h>
@@ -58,6 +74,15 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/vmscan.h>
+
+/*
+ * hybridswap 的 vendor hook。
+ * 必须放在 CREATE_TRACE_POINTS 之后：此时 linux/tracepoint.h 里的
+ * DECLARE_TRACE 已被替换成 DEFINE_TRACE，hook tracepoint 才会在这里
+ * 生成定义（全内核唯一一处）。放在前面会破坏本文件自身
+ * mm_vmscan_* 事件的定义。
+ */
+#include <trace/hooks/vmscan.h>
 
 struct scan_control {
 	/* How many pages shrink_list() should reclaim */
@@ -2129,6 +2154,14 @@ static void get_scan_count(struct lruvec *lruvec, int swappiness,
 	bool some_scanned;
 	int pass;
 
+#ifdef CONFIG_HYBRIDSWAP_SWAPD
+	if (current_is_swapd()) {
+		swappiness = hybridswapd_swappiness;
+		if (free_swap_is_low())
+			swappiness = 0;
+	}
+#endif
+
 	/*
 	 * If the zone or memcg is small, nr[l] can be 0.  This
 	 * results in no scanning on this priority and a potential
@@ -2268,6 +2301,9 @@ static void get_scan_count(struct lruvec *lruvec, int swappiness,
 	fraction[1] = fp;
 	denominator = ap + fp + 1;
 out:
+#ifdef CONFIG_HYBRIDSWAP_SWAPD
+	trace_android_vh_tune_scan_type((char *)&scan_balance);
+#endif
 	some_scanned = false;
 	/* Only use force_scan on second pass. */
 	for (pass = 0; !some_scanned && pass < 2; pass++) {

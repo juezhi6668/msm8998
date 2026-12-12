@@ -721,6 +721,10 @@ typedef struct pglist_data {
 	/* Number of non-deferred pages */
 	unsigned long static_init_pgcnt;
 #endif /* CONFIG_DEFERRED_STRUCT_PAGE_INIT */
+#ifdef CONFIG_HYBRIDSWAP_SWAPD
+	/* OPPO hybridswap：每个 node 的后台回收线程句柄 */
+	void *android_oem_data1;
+#endif
 } pg_data_t;
 
 #define node_present_pages(nid)	(NODE_DATA(nid)->node_present_pages)

@@ -12,6 +12,7 @@
 #include <linux/atomic.h>
 #include <linux/page-flags.h>
 #include <asm/page.h>
+#include <linux/nandswap.h>
 
 struct notifier_block;
 
@@ -153,7 +154,12 @@ enum {
 	SWP_STABLE_WRITES = (1 << 10),	/* no overwrite PG_writeback pages */
 					/* add others here before... */
 	SWP_FAST	= (1 << 11),	/* blkdev access is fast and cheap */
+#ifdef CONFIG_NANDSWAP
+	SWP_NANDSWAP	= (1 << 12),	/* 该 swap 设备用于内存扩展 */
+	SWP_SCANNING	= (1 << 13),	/* refcount in scan_swap_map */
+#else
 	SWP_SCANNING	= (1 << 12),	/* refcount in scan_swap_map */
+#endif
 };
 
 #define SWAP_CLUSTER_MAX 32UL
@@ -434,11 +440,31 @@ static inline bool vm_swap_full(struct swap_info_struct *si)
 	if (si->flags & SWP_FAST)
 		return true;
 
+#ifdef CONFIG_NANDSWAP
+	/*
+	 * 内存扩展的容量不计入“swap 是否过半”的判断：
+	 * 否则一块几个 GB 的扩展区会让 vm_swap_full() 永远返回 false，
+	 * 内核就不会及时回收 swap cache。
+	 */
+	if (nandswap_si)
+		return (atomic_long_read(&nr_swap_pages) -
+			(nandswap_si->pages - nandswap_si->inuse_pages)) * 2
+			< (total_swap_pages - nandswap_si->pages);
+#endif
 	return atomic_long_read(&nr_swap_pages) * 2 < total_swap_pages;
 }
 
 static inline long get_nr_swap_pages(void)
 {
+#ifdef CONFIG_NANDSWAP
+	/*
+	 * 把扩展区的空闲页从“可用 swap”里扣掉，让 kswapd 的
+	 * 回收压力判断只基于真实的 swap，而不是被扩展区稀释。
+	 */
+	if (nandswap_si)
+		return atomic_long_read(&nr_swap_pages) -
+			(nandswap_si->pages - nandswap_si->inuse_pages);
+#endif
 	return atomic_long_read(&nr_swap_pages);
 }
 

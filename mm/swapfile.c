@@ -11,6 +11,7 @@
 #include <linux/slab.h>
 #include <linux/kernel_stat.h>
 #include <linux/swap.h>
+#include <linux/nandswap.h>
 #include <linux/vmalloc.h>
 #include <linux/pagemap.h>
 #include <linux/namei.h>
@@ -1968,6 +1969,9 @@ SYSCALL_DEFINE1(swapoff, const char __user *, specialfile)
 	atomic_long_sub(p->pages, &nr_swap_pages);
 	total_swap_pages -= p->pages;
 	p->flags &= ~SWP_WRITEOK;
+#ifdef CONFIG_NANDSWAP
+	nandswap_unregister(p);
+#endif
 	spin_unlock(&p->lock);
 	spin_unlock(&swap_lock);
 
@@ -2627,7 +2631,21 @@ SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
 		  (swap_flags & SWAP_FLAG_PRIO_MASK) >> SWAP_FLAG_PRIO_SHIFT;
 		setup_swap_ratio(p, prio);
 	}
+#ifdef CONFIG_NANDSWAP
+	/*
+	 * ColorOS 用户态用 `swapon <dev> -p 2020` 启用内存扩展设备，
+	 * 这里按优先级识别（2020 是 OPPO 约定的 magic number，
+	 * 对应 include/linux/swap.h 里的 SWAP_NANDSWAP_PRIO）。
+	 * 标记必须在 enable_swap_info() 之前打好。
+	 */
+	if (prio == SWAP_NANDSWAP_PRIO)
+		p->flags |= SWP_NANDSWAP;
+#endif
 	enable_swap_info(p, prio, swap_map, cluster_info, frontswap_map);
+#ifdef CONFIG_NANDSWAP
+	if (p->flags & SWP_NANDSWAP)
+		nandswap_register(p);
+#endif
 
 	pr_info("Adding %uk swap on %s.  Priority:%d extents:%d across:%lluk %s%s%s%s%s\n",
 		p->pages<<(PAGE_SHIFT-10), name->name, p->prio,

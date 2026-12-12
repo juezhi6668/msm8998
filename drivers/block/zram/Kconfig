@@ -57,3 +57,45 @@ config ZRAM_MEMORY_TRACKING
 config ZRAM_DEFAULT_COMP_ALGORITHM
 	string "Default ZRAM algorithm"
 	default "lzo"
+
+config HYBRIDSWAP
+	bool "Enable Hybridswap (OPPO memory extension)"
+	depends on MEMCG && ZRAM && !ZRAM_DEDUP && !ZRAM_WRITEBACK
+	default n
+	help
+	  Hybridswap is a intelligent memory management solution ported
+	  from OPPO/OnePlus. ZRAM stays as the fast front end and cold
+	  pages are migrated to an external swap area on flash, so the
+	  effective swap capacity becomes ZRAM + flash.
+
+	  This needs CONFIG_MEMCG. It conflicts with ZRAM_DEDUP and
+	  ZRAM_WRITEBACK, so both must be disabled first.
+
+config HYBRIDSWAP_SWAPD
+	bool "Enable hybridswap swapd thread to reclaim anon pages in background"
+	depends on HYBRIDSWAP
+	default n
+	help
+	  swapd is a kernel thread that reclaims anonymous pages in the
+	  background. When the use of swap pages reaches the watermark
+	  and the refault of anonymous pages is high, the content of
+	  zram will be exchanged to eswap by a certain percentage.
+
+config HYBRIDSWAP_CORE
+	bool "Hybridswap container device support"
+	depends on ZRAM && HYBRIDSWAP
+	default n
+	help
+	  Say Y here if you want to use hybridswap as the backend device
+	  in ZRAM. This can't be built as a module.
+
+config HYBRIDSWAP_ASYNC_COMPRESS
+	bool "Hybridswap support asynchronous compress anon pages"
+	depends on ZRAM && HYBRIDSWAP
+	default n
+	help
+	  Create an asynchronous thread to compress anon pages, which
+	  reduces kswapd CPU load.
+
+	  NOTE: on msm-4.4 this option is NOT ported (it needs a
+	  struct page * slot in zram_table_entry). Leave it off.

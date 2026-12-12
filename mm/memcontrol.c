@@ -56,6 +56,7 @@
 #include <linux/fs.h>
 #include <linux/seq_file.h>
 #include <linux/vmpressure.h>
+#include <trace/hooks/vmscan.h>
 #include <linux/mm_inline.h>
 #include <linux/swap_cgroup.h>
 #include <linux/cpu.h>
@@ -4185,6 +4186,9 @@ static void mem_cgroup_id_get_many(struct mem_cgroup *memcg, unsigned int n)
 static void mem_cgroup_id_put_many(struct mem_cgroup *memcg, unsigned int n)
 {
 	if (atomic_sub_and_test(n, &memcg->id.ref)) {
+	#ifdef CONFIG_HYBRIDSWAP
+	trace_android_vh_mem_cgroup_id_remove(memcg);
+#endif
 		idr_remove(&mem_cgroup_idr, memcg->id.id);
 		memcg->id.id = 0;
 
@@ -4275,6 +4279,10 @@ static struct mem_cgroup *mem_cgroup_alloc(void)
 	if (memcg->id.id < 0)
 		goto out_free_stat;
 
+#ifdef CONFIG_HYBRIDSWAP
+	trace_android_vh_mem_cgroup_alloc(memcg);
+#endif
+
 	return memcg;
 
 out_free_stat:
@@ -4298,6 +4306,10 @@ out_free:
 static void __mem_cgroup_free(struct mem_cgroup *memcg)
 {
 	int node;
+
+#ifdef CONFIG_HYBRIDSWAP
+	trace_android_vh_mem_cgroup_free(memcg);
+#endif
 
 	mem_cgroup_remove_from_trees(memcg);
 
@@ -4427,6 +4439,10 @@ mem_cgroup_css_online(struct cgroup_subsys_state *css)
 	 */
 	smp_store_release(&memcg->initialized, 1);
 
+#ifdef CONFIG_HYBRIDSWAP
+	trace_android_vh_mem_cgroup_css_online(css, memcg);
+#endif
+
 	return 0;
 }
 
@@ -4434,6 +4450,10 @@ static void mem_cgroup_css_offline(struct cgroup_subsys_state *css)
 {
 	struct mem_cgroup *memcg = mem_cgroup_from_css(css);
 	struct mem_cgroup_event *event, *tmp;
+
+#ifdef CONFIG_HYBRIDSWAP
+	trace_android_vh_mem_cgroup_css_offline(css, memcg);
+#endif
 
 	/*
 	 * Unregister events and notify userspace.

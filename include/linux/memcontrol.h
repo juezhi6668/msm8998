@@ -280,10 +280,21 @@ struct mem_cgroup {
 	struct list_head event_list;
 	spinlock_t event_list_lock;
 
+#ifdef CONFIG_HYBRIDSWAP
+	/*
+	 * OPPO hybridswap 私有数据（memcg_hybs_t）。
+	 * 放在 nodeinfo[] 之前，nodeinfo 必须保持最后一个成员。
+	 */
+	void *android_oem_data1;
+#endif
+
 	struct mem_cgroup_per_node *nodeinfo[0];
 	/* WARNING: nodeinfo must be the last member here */
 };
 extern struct cgroup_subsys_state *mem_cgroup_root_css;
+
+/* memcontrol.c 内部实现，hybridswap 需要按 id 反查 memcg */
+struct mem_cgroup *mem_cgroup_from_id(unsigned short id);
 
 /**
  * mem_cgroup_events - count memory events against a cgroup

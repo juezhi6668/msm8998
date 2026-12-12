@@ -15,6 +15,9 @@
 #ifndef _ZRAM_DRV_H_
 #define _ZRAM_DRV_H_
 
+struct hybridswap_area;
+struct block_device;
+
 #include <linux/rwsem.h>
 #include <linux/zsmalloc.h>
 #include <linux/crypto.h>
@@ -52,6 +55,12 @@ enum zram_pageflags {
 	ZRAM_UNDER_WB,	/* page is under writeback */
 	ZRAM_HUGE,	/* Incompressible page */
 	ZRAM_IDLE,	/* not accessed page since last idle marking */
+#ifdef CONFIG_HYBRIDSWAP
+	ZRAM_BATCHING_OUT,	/* slot 正在批量换出到 eswap */
+	ZRAM_FROM_HYBRIDSWAP,	/* slot 内容已在 eswap 上 */
+	ZRAM_MCGID_CLEAR,	/* 正在清理 memcg id */
+	ZRAM_IN_BD,		/* slot 数据在后端块设备上 */
+#endif
 
 	__NR_ZRAM_PAGEFLAGS,
 };
@@ -136,6 +145,18 @@ struct zram {
 	bool claim; /* Protected by bdev->bd_mutex */
 	bool use_dedup;
 
+#ifdef CONFIG_HYBRIDSWAP
+	/*
+	 * OPPO hybridswap 扩展字段。
+	 * 与 CONFIG_ZRAM_WRITEBACK 互斥（见 Kconfig），故不会与下面的
+	 * backing_dev / bdev / nr_pages 重复定义。
+	 */
+	struct hybridswap_area *area;	/* 闪存侧 extent 区 */
+	struct file *backing_dev;	/* eswap 后端文件（loop 设备） */
+	struct block_device *bdev;	/* eswap 后端块设备 */
+	unsigned long nr_pages;		/* 后端可用页数 */
+	unsigned long increase_nr_pages;/* 动态扩容增量 */
+#endif
 #ifdef CONFIG_ZRAM_WRITEBACK
 	struct file *backing_dev;
 	spinlock_t wb_limit_lock;

@@ -738,3 +738,24 @@ config VM_MAX_READAHEAD
 	 This sets the VM_MAX_READAHEAD value to allow the readahead window
 	 to grow to a maximum size of configured. This will benefit sequential
 	 read throughput and thus early boot performance.
+
+config NANDSWAP
+	bool "NANDSWAP memory extension (OPPO style)"
+	depends on SWAP
+	default n
+	help
+	  Treat a swap device (typically a swapfile on /data) as an
+	  "extended memory" area, the way OPPO/ColorPlus does:
+
+	    - the device is tagged SWP_NANDSWAP
+	    - its priority is forced to 2020 (above zram's 100)
+	    - its free pages are excluded from the normal swap
+	      watermark accounting
+
+	  The swapfile itself is created and enabled from userspace:
+	      swapon /data/swap/nandswap
+
+	  Status is exported at /proc/nandswap.
+
+	  This is the lightweight counterpart of HYBRIDSWAP; they are
+	  independent and can be enabled together.
