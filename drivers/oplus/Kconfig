@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# OPPO / ColorOS feature set
+#
+# 总开关 OPLUS_FEATURES 控制下面所有子项：
+#   CONFIG_OPLUS_FEATURES=y                    全部打开（子项默认 y）
+#   # CONFIG_OPLUS_FEATURES is not set         全部关闭
+#
+# 需要单独裁剪时，进去把对应子项关掉即可，不影响总开关。
+
+menuconfig OPLUS_FEATURES
+	bool "OPPO / ColorOS feature set"
+	default y
+	help
+	  Umbrella switch for the OPPO-specific features ported to this
+	  kernel. Turning it off drops every item below at once.
+
+	  Individual items stay toggleable underneath, so a build can keep
+	  the switch on and trim only what it does not need.
+
+if OPLUS_FEATURES
+
+config MOON_OPLUS_HANS_FREEZE
+	bool "OPPO Hans freeze manager"
+	default y
+	help
+	  Hans is OPPO/ColorOS' app freeze mechanism. The kernel side keeps
+	  the freezer task list, decides which pids may be frozen and
+	  reports state through netlink; the userspace daemon
+	  (com.oplus.hans / oplus_hans) drives it.
+
+	  Source: drivers/oplus/hans/
+
+config OPLUS_FEATURE_VIRTUAL_NET
+	tristate "Oplus virtual net device for datashare"
+	default y
+	help
+	  This driver provides a virtual network device for data sharing
+	  between network interfaces. It creates ovnet%d devices that can
+	  be used with iproute2 to redirect packets.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called oplus_vnet.
+
+	  Source: drivers/oplus/vnet/
+
+config OPLUS_HEALTHINFO
+	bool "Minimal /proc/oplus_healthinfo (OPPO performance HAL ABI)"
+	default y
+	help
+	  Provides /proc/oplus_healthinfo/cpu_loading, the node the OPPO
+	  performance HAL (vendor-oplus-hardware-performance-V1-service)
+	  reads to serve android.os.PerformanceManager.getHICpuLoading().
+
+	  The vendor driver is closed source - the OSS release only carries
+	  a dangling symlink into vendor/oplus/kernel/oplus_performance/.
+	  This is a minimal reimplementation of the ABI the framework
+	  expects, derived from fs/proc/stat.c counters.
+
+	  Source: drivers/oplus/healthinfo/
+
+config PAPER_OPLUS_BACKLIGHT
+	bool "Support oplus backlight"
+	depends on TOUCHSCREEN_COMMON
+	default y
+	help
+	  OPPO's paper-like / eye-care backlight control. Only enables the
+	  hooks inside the touchscreen and mdss fb drivers; there is no
+	  separate source directory.
+
+config NANDSWAP
+	bool "NANDSWAP memory extension (OPPO style)"
+	depends on SWAP
+	default y
+	help
+	  Treat a swap device (typically a swapfile on /data) as an
+	  "extended memory" area, the way OPPO/ColorOS does:
+
+	    - the device is tagged SWP_NANDSWAP
+	    - its priority is forced to 2020 (above zram's 100)
+	    - its free pages are excluded from the normal swap
+	      watermark accounting
+
+	  The swapfile itself is created and enabled from userspace:
+	      swapon /data/swap/nandswap
+
+	  Status is exported at /proc/nandswap.
+
+	  This is the lightweight counterpart of HYBRIDSWAP; they are
+	  independent and may be enabled together.
+
+	  Source: drivers/oplus/mem_ext/nandswap.c
+
+config HYBRIDSWAP
+	bool "Enable Hybridswap (OPPO memory extension)"
+	depends on MEMCG && ZRAM && !ZRAM_DEDUP && !ZRAM_WRITEBACK
+	default y
+	help
+	  Hybridswap is a intelligent memory management solution ported
+	  from OPPO/OnePlus. ZRAM stays as the fast front end and cold
+	  pages are migrated to an external swap area on flash, so the
+	  effective swap capacity becomes ZRAM + flash.
+
+	  This needs CONFIG_MEMCG. It conflicts with ZRAM_DEDUP and
+	  ZRAM_WRITEBACK, so both must be disabled first.
+
+	  NOTE: the sources still live in drivers/block/zram/hybridswap/
+	  because they are compiled into zram.o and call zram internals
+	  directly - they cannot be linked as a separate module.
+
+config HYBRIDSWAP_SWAPD
+	bool "Enable hybridswap swapd thread to reclaim anon pages in background"
+	depends on HYBRIDSWAP
+	default y
+	help
+	  swapd is a kernel thread that reclaims anonymous pages in the
+	  background. When the use of swap pages reaches the watermark
+	  and the refault of anonymous pages is high, the content of
+	  zram will be exchanged to eswap by a certain percentage.
+
+config HYBRIDSWAP_CORE
+	bool "Hybridswap container device support"
+	depends on ZRAM && HYBRIDSWAP
+	default y
+	help
+	  Say Y here if you want to use hybridswap as the backend device
+	  in ZRAM. This can't be built as a module.
+
+config HYBRIDSWAP_ASYNC_COMPRESS
+	bool "Hybridswap support asynchronous compress anon pages"
+	depends on ZRAM && HYBRIDSWAP
+	default n
+	help
+	  Create an asynchronous thread to compress anon pages, which
+	  reduces kswapd CPU load.
+
+	  NOTE: on msm-4.4 this option is NOT ported (it needs a
+	  struct page * slot in zram_table_entry). Leave it off.
+
+endif # OPLUS_FEATURES
