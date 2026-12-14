@@ -68,4 +68,3 @@ obj-$(CONFIG_QPNP_MISC) 	+= qpnp-misc.o
 obj-$(CONFIG_MEMORY_STATE_TIME) += memory_state_time.o
 obj-$(CONFIG_VIVO_LCM_SYSFS) += vivo_lcm_sysfs.o
 obj-$(CONFIG_VIVO_TOUCHSCREEN_SYSFS) += vivo_touchscreen_sysfs.o
-obj-$(CONFIG_OPLUS_HEALTHINFO) += oplus_healthinfo.o

@@ -1307,6 +1307,3 @@ endif
 source "lib/Kconfig"
 
 
-config PAPER_OPLUS_BACKLIGHT
-	bool "Support oplus backlight"
-	depends on TOUCHSCREEN_COMMON
