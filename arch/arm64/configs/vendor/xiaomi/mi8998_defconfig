@@ -280,15 +280,15 @@ CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y
 CONFIG_DMA_CMA=y
 # CONFIG_PNP_DEBUG_MESSAGES is not set
 CONFIG_ZRAM=y
-# CONFIG_ZRAM_DEDUP is not set
-# CONFIG_ZRAM_WRITEBACK is not set
+CONFIG_ZRAM_DEDUP=y
+CONFIG_ZRAM_WRITEBACK=y
 CONFIG_ZRAM_DEFAULT_COMP_ALGORITHM="zstd"
 
 #
 # OPPO / ColorOS features (drivers/oplus)
 #
 # 总开关 —— 一个符号控制全部：
-#   CONFIG_OPLUS_FEATURES=y                  hans / vnet / healthinfo / 内存扩展 / 背光 全开
+#   CONFIG_OPLUS_FEATURES=y                  hans / vnet / healthinfo / nandswap / 背光 全开
 #   # CONFIG_OPLUS_FEATURES is not set        全部关闭
 #
 # 子项默认 y，需要裁剪时进 menuconfig 单独关掉，不影响总开关。
@@ -296,14 +296,18 @@ CONFIG_ZRAM_DEFAULT_COMP_ALGORITHM="zstd"
 #
 CONFIG_OPLUS_FEATURES=y
 
-# hybridswap 的硬性依赖（缺一个 CONFIG_HYBRIDSWAP 会被 Kconfig 静默丢弃）：
-#   CONFIG_MEMCG=y   CONFIG_ZRAM=y   !ZRAM_DEDUP   !ZRAM_WRITEBACK
-# MEMCG_SWAP / MEMCG_SWAP_ENABLED 让 swap 记账落在 memcg 上，
-# hybridswap 的按 memcg 冷热分级依赖它。
-CONFIG_MEMCG=y
-CONFIG_MEMCG_SWAP=y
-CONFIG_MEMCG_SWAP_ENABLED=y
-# CONFIG_MEMCG_KMEM is not set
+# zram 用原厂设置（DEDUP + WRITEBACK 都开），见上面 282 行附近。
+#
+# 因此 hybridswap 必须关：它的 Kconfig 是
+#     depends on MEMCG && ZRAM && !ZRAM_DEDUP && !ZRAM_WRITEBACK
+# 和上面两项直接冲突，开着会被 Kconfig 静默丢弃，所以这里显式关掉。
+#
+# 想换回 hybridswap 的话：把 DEDUP / WRITEBACK 改回 "is not set"，
+# 再把这三项打开，并补上 CONFIG_MEMCG=y / MEMCG_SWAP / MEMCG_SWAP_ENABLED。
+# CONFIG_HYBRIDSWAP is not set
+
+# nandswap 和 zram 不冲突（只是给 prio=2020 的 swap 设备打标记），保留。
+CONFIG_NANDSWAP=y
 
 CONFIG_BLK_DEV_LOOP=y
 CONFIG_BLK_DEV_LOOP_MIN_COUNT=16

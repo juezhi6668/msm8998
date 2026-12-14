@@ -1847,7 +1847,24 @@ static void _enable_swap_info(struct swap_info_struct *p, int prio,
 				unsigned char *swap_map,
 				struct swap_cluster_info *cluster_info)
 {
-	if (prio >= 0)
+	bool is_nandswap = false;
+
+#ifdef CONFIG_NANDSWAP
+	is_nandswap = !!(p->flags & SWP_NANDSWAP);
+#endif
+	if (is_nandswap)
+		/*
+		 * nandswap 是 zram 的溢出区。
+		 *
+		 * swapon 时用的 2020 只是"这是 nandswap"的标记（见
+		 * sys_swapon），不能当排序权重用：一旦按 2020 参与排序，
+		 * 它会排在所有普通 swap 之前，于是每一页换页都落到 flash
+		 * 上，zram 完全闲置，内存压力下系统直接卡死。
+		 *
+		 * 这里强制压到最低优先级，让它只在 zram 写满之后才被用到。
+		 */
+		p->prio = -32767;
+	else if (prio >= 0)
 		p->prio = prio;
 	else
 		p->prio = --least_priority;
