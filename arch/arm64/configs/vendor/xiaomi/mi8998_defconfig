@@ -5,9 +5,6 @@ CONFIG_KSU=y
 CONFIG_MACH_CHIRON=n
 # Touchscreen
 CONFIG_TOUCHSCREEN_FT5X46_I2C=y
-CONFIG_OPLUS_FEATURE_VIRTUAL_NET=y
-CONFIG_MOON_OPLUS_HANS_FREEZE=y
-CONFIG_PAPER_OPLUS_BACKLIGHT=y
 CONFIG_MILLET=y
 CONFIG_FP_ID=n
 CONFIG_MSM_SOC_SYSFS=n
@@ -288,37 +285,26 @@ CONFIG_ZRAM=y
 CONFIG_ZRAM_DEFAULT_COMP_ALGORITHM="zstd"
 
 #
-# OPPO memory extension (NANDSWAP / HYBRIDSWAP)
+# OPPO / ColorOS features (drivers/oplus)
 #
-# 开关：把整块的 CONFIG_xxx=y 改成 "# CONFIG_xxx is not set" 即可关闭，
-#       反过来改回来即可开启。三个子项有依赖顺序：
-#       HYBRIDSWAP 是总开关，_CORE / _SWAPD 依赖它。
+# 总开关 —— 一个符号控制全部：
+#   CONFIG_OPLUS_FEATURES=y                  hans / vnet / healthinfo / 内存扩展 / 背光 全开
+#   # CONFIG_OPLUS_FEATURES is not set        全部关闭
 #
-# 依赖条件（缺一个 HYBRIDSWAP 就会被 Kconfig 静默丢弃）：
-#   CONFIG_MEMCG=y              必须开
-#   CONFIG_ZRAM=y               必须开
-#   CONFIG_ZRAM_DEDUP           必须关（见上面）
-#   CONFIG_ZRAM_WRITEBACK       必须关（见上面）
+# 子项默认 y，需要裁剪时进 menuconfig 单独关掉，不影响总开关。
+# 定义见 drivers/oplus/Kconfig，源码见 drivers/oplus/。
 #
-# 本树的 defconfig 原本没有打开 MEMCG，这里一并补上；
+CONFIG_OPLUS_FEATURES=y
+
+# hybridswap 的硬性依赖（缺一个 CONFIG_HYBRIDSWAP 会被 Kconfig 静默丢弃）：
+#   CONFIG_MEMCG=y   CONFIG_ZRAM=y   !ZRAM_DEDUP   !ZRAM_WRITEBACK
 # MEMCG_SWAP / MEMCG_SWAP_ENABLED 让 swap 记账落在 memcg 上，
-# hybridswap 的按 memcg 冷热分级依赖它。CGROUP_WRITEBACK 与
-# PAGE_COUNTER 由 MEMCG 自动 select，不用手写。
-#
+# hybridswap 的按 memcg 冷热分级依赖它。
 CONFIG_MEMCG=y
 CONFIG_MEMCG_SWAP=y
 CONFIG_MEMCG_SWAP_ENABLED=y
 # CONFIG_MEMCG_KMEM is not set
 
-# NANDSWAP 是老的单设备路径，只提供 /proc/nandswap 接口，
-# 与 HYBRIDSWAP 相互独立，可以单独开关。
-#
-CONFIG_NANDSWAP=y
-CONFIG_HYBRIDSWAP=y
-CONFIG_HYBRIDSWAP_CORE=y
-CONFIG_HYBRIDSWAP_SWAPD=y
-# CONFIG_HYBRIDSWAP_ASYNC_COMPRESS is not set
-CONFIG_OPLUS_HEALTHINFO=y
 CONFIG_BLK_DEV_LOOP=y
 CONFIG_BLK_DEV_LOOP_MIN_COUNT=16
 CONFIG_BLK_DEV_RAM=y
