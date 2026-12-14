@@ -147,7 +147,7 @@ static int oplus_backlight_cover(int value)
 	int output_min = 1, output_max = 4095;
 
 	if (value <= input_min)
-		return output_min;
+		return 720;
 	if (value >= input_max)
 		return output_max;
 
