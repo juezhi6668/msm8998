@@ -458,13 +458,6 @@ static struct smb_charger *smb2_micharge_chg(struct device *dev)
 	return psy ? power_supply_get_drvdata(psy) : NULL;
 }
 
-static ssize_t quick_charge_type_show(struct device *dev, struct device_attribute *attr, char *buf)
-{
-	struct smb_charger *chg = smb2_micharge_chg(dev);
-	return scnprintf(buf, PAGE_SIZE, "%d\n", chg && smb2_micharge_fast(chg) ? 1 : 0);
-}
-static DEVICE_ATTR_RO(quick_charge_type);
-
 static ssize_t pd_authentication_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct smb_charger *chg = smb2_micharge_chg(dev);
@@ -489,22 +482,32 @@ static ssize_t power_max_show(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_RO(power_max);
 
+static int smb2_quick_charge_power_w(struct smb_charger *chg)
+{
+	int current_ua, voltage_uv, power_uw;
+
+	if (!chg || !smb2_micharge_fast(chg))
+		return 0;
+
+	voltage_uv = chg->voltage_max_uv;
+	current_ua = get_client_vote(chg->usb_icl_votable, PD_VOTER);
+	if (current_ua <= 0)
+		current_ua = chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP ? 2000000 : 3000000;
+	power_uw = (int)div_s64((s64)voltage_uv * current_ua, 1000000);
+	return power_uw / 1000000;
+}
+
 static int smb2_micharge_create_attrs(struct device *dev)
 {
-	int rc = device_create_file(dev, &dev_attr_quick_charge_type);
+	int rc = device_create_file(dev, &dev_attr_pd_authentication);
 	if (rc)
 		return rc;
-	rc = device_create_file(dev, &dev_attr_pd_authentication);
-	if (rc)
-		goto remove_quick;
 	rc = device_create_file(dev, &dev_attr_power_max);
 	if (rc)
 		goto remove_auth;
 	return 0;
 remove_auth:
 	device_remove_file(dev, &dev_attr_pd_authentication);
-remove_quick:
-	device_remove_file(dev, &dev_attr_quick_charge_type);
 	return rc;
 }
 
@@ -533,6 +536,8 @@ static enum power_supply_property smb2_usb_props[] = {
 	POWER_SUPPLY_PROP_PD_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_PD_VOLTAGE_MIN,
 	POWER_SUPPLY_PROP_SDP_CURRENT_MAX,
+	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
+	POWER_SUPPLY_PROP_QUICK_CHARGE_POWER,
 };
 /*
  * ============================================================================
@@ -751,6 +756,12 @@ static int smb2_usb_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_SDP_CURRENT_MAX:
 		val->intval = get_client_vote(chg->usb_icl_votable,
 					      USB_PSY_VOTER);
+		break;
+	case POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE:
+		val->intval = smb2_micharge_fast(chg) ? 1 : 0;
+		break;
+	case POWER_SUPPLY_PROP_QUICK_CHARGE_POWER:
+		val->intval = smb2_quick_charge_power_w(chg);
 		break;
 	default:
 		pr_err("get prop %d is not supported in usb\n", psp);
