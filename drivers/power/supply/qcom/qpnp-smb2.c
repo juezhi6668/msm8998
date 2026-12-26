@@ -489,9 +489,90 @@ static int smb2_parse_dt(struct smb2 *chip)
  * USB PSY REGISTRATION *
  ************************/
 
+/* Xiaomi MiCharge HIDL 1.0 compatibility attributes. */
+static bool smb2_micharge_fast(struct smb_charger *chg)
+{
+	if (!chg->typec_present)
+		return false;
+
+	switch (chg->real_charger_type) {
+	case POWER_SUPPLY_TYPE_USB_PD:
+	case POWER_SUPPLY_TYPE_USB_HVDCP:
+	case POWER_SUPPLY_TYPE_USB_HVDCP_3:
+		return true;
+	default:
+		return chg->pd_active;
+	}
+}
+
+static struct smb_charger *smb2_micharge_chg(struct device *dev)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+	return psy ? power_supply_get_drvdata(psy) : NULL;
+}
+
+static ssize_t pd_authentication_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_micharge_chg(dev);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg && chg->pd_active ? 1 : 0);
+}
+static DEVICE_ATTR_RO(pd_authentication);
+
+static ssize_t power_max_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_micharge_chg(dev);
+	int current_ua, voltage_uv, power_uw;
+
+	if (!chg || !smb2_micharge_fast(chg))
+		return scnprintf(buf, PAGE_SIZE, "0\n");
+
+	voltage_uv = chg->voltage_max_uv;
+	current_ua = get_client_vote(chg->usb_icl_votable, PD_VOTER);
+	if (current_ua <= 0)
+		current_ua = chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP ? 2000000 : 3000000;
+	power_uw = (int)div_s64((s64)voltage_uv * current_ua, 1000000);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", power_uw);
+}
+static DEVICE_ATTR_RO(power_max);
+
+static int smb2_quick_charge_power_w(struct smb_charger *chg)
+{
+	int current_ua, voltage_uv, power_uw;
+
+	if (!chg || !smb2_micharge_fast(chg))
+		return 0;
+
+	voltage_uv = chg->voltage_max_uv;
+	current_ua = get_client_vote(chg->usb_icl_votable, PD_VOTER);
+	if (current_ua <= 0)
+		current_ua = chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP ? 2000000 : 3000000;
+	power_uw = (int)div_s64((s64)voltage_uv * current_ua, 1000000);
+	return power_uw / 1000000;
+}
+
+static int smb2_micharge_create_attrs(struct device *dev)
+{
+	int rc = device_create_file(dev, &dev_attr_pd_authentication);
+	if (rc)
+		return rc;
+	rc = device_create_file(dev, &dev_attr_power_max);
+	if (rc)
+		goto remove_auth;
+	return 0;
+remove_auth:
+	device_remove_file(dev, &dev_attr_pd_authentication);
+	return rc;
+}
+
 static enum power_supply_property smb2_usb_props[] = {
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_ONLINE,
+	/*
+	 * MIUI 快充图标：framework 的 UEventObserver 只有 1KB 读缓冲，
+	 * 这两个属性必须排在报文前部，否则会被截断、Framework 永远读不到。
+	 */
+	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
+	POWER_SUPPLY_PROP_QUICK_CHARGE_POWER,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
@@ -547,6 +628,12 @@ static int smb2_usb_get_prop(struct power_supply *psy,
 			val->intval = 1;
 		if (chg->real_charger_type == POWER_SUPPLY_TYPE_UNKNOWN)
 			val->intval = 0;
+		break;
+	case POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE:
+		val->intval = smb2_micharge_fast(chg) ? 1 : 0;
+		break;
+	case POWER_SUPPLY_PROP_QUICK_CHARGE_POWER:
+		val->intval = smb2_quick_charge_power_w(chg);
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
 		rc = smblib_get_prop_usb_voltage_max(chg, val);
@@ -763,6 +850,12 @@ static int smb2_init_usb_psy(struct smb2 *chip)
 	if (IS_ERR(chg->usb_psy)) {
 		pr_err("Couldn't register USB power supply\n");
 		return PTR_ERR(chg->usb_psy);
+	}
+	if (smb2_micharge_create_attrs(&chg->usb_psy->dev)) {
+		pr_err("MiCharge compatibility attributes failed\n");
+		power_supply_unregister(chg->usb_psy);
+		chg->usb_psy = NULL;
+		return -EINVAL;
 	}
 
 	return 0;
