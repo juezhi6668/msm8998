@@ -217,6 +217,15 @@ static void msm_mpm_gpio_chip_unmask(struct irq_data *d)
 	msm_mpm_enable_irq(d, true, MPM_GPIO);
 }
 
+static int msm_mpm_gpio_chip_set_wake(struct irq_data *d, unsigned int on)
+{
+	if (d->hwirq == GPIO_NO_WAKE_IRQ)
+		return 0;
+
+	msm_mpm_enable_irq(d, on, MPM_GPIO);
+	return 0;
+}
+
 static int msm_mpm_gpio_chip_set_type(struct irq_data *d, unsigned int type)
 {
 	if (d->hwirq == GPIO_NO_WAKE_IRQ)
@@ -263,7 +272,8 @@ static struct irq_chip msm_mpm_gpio_chip = {
 	.irq_disable	= msm_mpm_gpio_chip_mask,
 	.irq_unmask	= msm_mpm_gpio_chip_unmask,
 	.irq_set_type	= msm_mpm_gpio_chip_set_type,
-	.flags		= IRQCHIP_MASK_ON_SUSPEND | IRQCHIP_SKIP_SET_WAKE,
+	.irq_set_wake	= msm_mpm_gpio_chip_set_wake,
+	.flags		= IRQCHIP_MASK_ON_SUSPEND,
 	.irq_retrigger          = irq_chip_retrigger_hierarchy,
 };
 
