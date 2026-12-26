@@ -151,52 +151,91 @@ static int pil_mss_power_down(struct q6v5_data *drv)
 	return 0;
 }
 
+/*
+ * msm8998 的 MSS 时钟（mss_cfg_ahb / mss_mnoc_bimc_axi / mss_snoc_axi）在 GCC 里是
+ * 投票型分支：HLOS 的 vote 位写进去之后，CLK_OFF 状态位不一定会跟着翻转。实测
+ * gcc_mss_cfg_ahb_clk 一直读回 off，clk-branch.c 的 halt 轮询超时后返回 -EBUSY，
+ * 而这里原来把它当致命错误，于是 modem PIL 连 MBA 都还没下发就失败：
+ *     pil-q6v5-mss: modem: Initializing image failed(rc:-16)
+ * 4.4 原厂树用的是 legacy 时钟驱动，同一个 vote 不会报错，所以 4.4 的基带是好的。
+ * vote 已经落到 CBCR 里，halt 状态读不回只是观测问题，故把 -EBUSY 降级为警告。
+ */
+#define MSS_CLK_AHB		BIT(0)
+#define MSS_CLK_AXI		BIT(1)
+#define MSS_CLK_ROM		BIT(2)
+#define MSS_CLK_GPLL0_MSS	BIT(3)
+#define MSS_CLK_SNOC_AXI	BIT(4)
+#define MSS_CLK_MNOC_AXI	BIT(5)
+
+/* 记录「vote 已写、状态位读不回」的时钟，disable 时不再去关（否则只会刷警告） */
+static u32 mss_clk_vote_only;
+
+static void pil_mss_disable_clks(struct q6v5_data *drv);
+
+static int pil_mss_clk_on(struct q6v5_data *drv, struct clk *clk,
+				const char *name, u32 bit)
+{
+	struct device *dev = drv->desc.dev;
+	int ret;
+
+	ret = clk_prepare_enable(clk);
+	if (!ret)
+		return 0;
+	if (ret != -EBUSY)
+		return ret;
+
+	/* halt 状态位读回超时：vote 已经写进 CBCR，再给一次机会 */
+	usleep_range(100, 200);
+	ret = clk_prepare_enable(clk);
+	if (!ret)
+		return 0;
+
+	mss_clk_vote_only |= bit;
+	dev_warn(dev, "%s: halt 状态位读回超时(rc:%d)，vote 已写入，继续\n",
+		 name, ret);
+	return 0;
+}
+
 static int pil_mss_enable_clks(struct q6v5_data *drv)
 {
 	int ret;
 
-	ret = clk_prepare_enable(drv->ahb_clk);
+	mss_clk_vote_only = 0;
+
+	ret = pil_mss_clk_on(drv, drv->ahb_clk, "iface_clk", MSS_CLK_AHB);
+	if (!ret)
+		ret = pil_mss_clk_on(drv, drv->axi_clk, "bus_clk", MSS_CLK_AXI);
+	if (!ret)
+		ret = pil_mss_clk_on(drv, drv->rom_clk, "mem_clk", MSS_CLK_ROM);
+	if (!ret)
+		ret = pil_mss_clk_on(drv, drv->gpll0_mss_clk, "gpll0_mss_clk",
+					MSS_CLK_GPLL0_MSS);
+	if (!ret)
+		ret = pil_mss_clk_on(drv, drv->snoc_axi_clk, "snoc_axi_clk",
+					MSS_CLK_SNOC_AXI);
+	if (!ret)
+		ret = pil_mss_clk_on(drv, drv->mnoc_axi_clk, "mnoc_axi_clk",
+					MSS_CLK_MNOC_AXI);
+
 	if (ret)
-		goto err_ahb_clk;
-	ret = clk_prepare_enable(drv->axi_clk);
-	if (ret)
-		goto err_axi_clk;
-	ret = clk_prepare_enable(drv->rom_clk);
-	if (ret)
-		goto err_rom_clk;
-	ret = clk_prepare_enable(drv->gpll0_mss_clk);
-	if (ret)
-		goto err_gpll0_mss_clk;
-	ret = clk_prepare_enable(drv->snoc_axi_clk);
-	if (ret)
-		goto err_snoc_axi_clk;
-	ret = clk_prepare_enable(drv->mnoc_axi_clk);
-	if (ret)
-		goto err_mnoc_axi_clk;
-	return 0;
-err_mnoc_axi_clk:
-	clk_disable_unprepare(drv->mnoc_axi_clk);
-err_snoc_axi_clk:
-	clk_disable_unprepare(drv->snoc_axi_clk);
-err_gpll0_mss_clk:
-	clk_disable_unprepare(drv->gpll0_mss_clk);
-err_rom_clk:
-	clk_disable_unprepare(drv->rom_clk);
-err_axi_clk:
-	clk_disable_unprepare(drv->axi_clk);
-err_ahb_clk:
-	clk_disable_unprepare(drv->ahb_clk);
+		pil_mss_disable_clks(drv);
+
 	return ret;
 }
 
 static void pil_mss_disable_clks(struct q6v5_data *drv)
 {
-	clk_disable_unprepare(drv->mnoc_axi_clk);
-	clk_disable_unprepare(drv->snoc_axi_clk);
-	clk_disable_unprepare(drv->gpll0_mss_clk);
-	clk_disable_unprepare(drv->rom_clk);
-	clk_disable_unprepare(drv->axi_clk);
-	if (!drv->ahb_clk_vote)
+	if (!(mss_clk_vote_only & MSS_CLK_MNOC_AXI))
+		clk_disable_unprepare(drv->mnoc_axi_clk);
+	if (!(mss_clk_vote_only & MSS_CLK_SNOC_AXI))
+		clk_disable_unprepare(drv->snoc_axi_clk);
+	if (!(mss_clk_vote_only & MSS_CLK_GPLL0_MSS))
+		clk_disable_unprepare(drv->gpll0_mss_clk);
+	if (!(mss_clk_vote_only & MSS_CLK_ROM))
+		clk_disable_unprepare(drv->rom_clk);
+	if (!(mss_clk_vote_only & MSS_CLK_AXI))
+		clk_disable_unprepare(drv->axi_clk);
+	if (!drv->ahb_clk_vote && !(mss_clk_vote_only & MSS_CLK_AHB))
 		clk_disable_unprepare(drv->ahb_clk);
 }
 
