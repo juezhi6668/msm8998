@@ -1379,7 +1379,8 @@ int ipa3_teardown_sys_pipe(u32 clnt_hdl)
 
 	if (result != GSI_STATUS_SUCCESS) {
 		IPAERR("GSI stop chan err: %d.\n", result);
-		ipa_assert();
+		if (!ep->keep_ipa_awake)
+			IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 		return result;
 	}
 
@@ -1399,12 +1400,18 @@ int ipa3_teardown_sys_pipe(u32 clnt_hdl)
 
 		if (i == IPA_EP_NOT_ALLOCATED) {
 			IPAERR("failed to get idx");
+			if (!ep->keep_ipa_awake)
+				IPA_ACTIVE_CLIENTS_DEC_EP(
+					ipa3_get_client_mapping(clnt_hdl));
 			return i;
 		}
 
 		result = ipa3_teardown_coal_def_pipe(i);
 		if (result) {
 			IPAERR("failed to teardown default coal pipe\n");
+			if (!ep->keep_ipa_awake)
+				IPA_ACTIVE_CLIENTS_DEC_EP(
+					ipa3_get_client_mapping(clnt_hdl));
 			return result;
 		}
 	}
@@ -1412,7 +1419,8 @@ int ipa3_teardown_sys_pipe(u32 clnt_hdl)
 	result = ipa3_reset_gsi_channel(clnt_hdl);
 	if (result != GSI_STATUS_SUCCESS) {
 		IPAERR("Failed to reset chan: %d.\n", result);
-		ipa_assert();
+		if (!ep->keep_ipa_awake)
+			IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 		return result;
 	}
 	dma_free_coherent(ipa3_ctx->pdev,
@@ -1422,7 +1430,8 @@ int ipa3_teardown_sys_pipe(u32 clnt_hdl)
 	result = gsi_dealloc_channel(ep->gsi_chan_hdl);
 	if (result != GSI_STATUS_SUCCESS) {
 		IPAERR("Failed to dealloc chan: %d.\n", result);
-		ipa_assert();
+		if (!ep->keep_ipa_awake)
+			IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 		return result;
 	}
 
@@ -1506,13 +1515,11 @@ static int ipa3_teardown_coal_def_pipe(u32 clnt_hdl)
 
 	if (result != GSI_STATUS_SUCCESS) {
 		IPAERR("GSI stop chan err: %d.\n", result);
-		ipa_assert();
 		return result;
 	}
 	result = ipa3_reset_gsi_channel(clnt_hdl);
 	if (result != GSI_STATUS_SUCCESS) {
 		IPAERR("Failed to reset chan: %d.\n", result);
-		ipa_assert();
 		return result;
 	}
 	dma_free_coherent(ipa3_ctx->pdev,
@@ -1522,7 +1529,6 @@ static int ipa3_teardown_coal_def_pipe(u32 clnt_hdl)
 	result = gsi_dealloc_channel(ep->gsi_chan_hdl);
 	if (result != GSI_STATUS_SUCCESS) {
 		IPAERR("Failed to dealloc chan: %d.\n", result);
-		ipa_assert();
 		return result;
 	}
 

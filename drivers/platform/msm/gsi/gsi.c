@@ -262,9 +262,8 @@ static void gsi_channel_state_change_wait(unsigned long chan_hdl,
 	ctx->state = (val &
 		GSI_EE_n_GSI_CH_k_CNTXT_0_CHSTATE_BMSK) >>
 		GSI_EE_n_GSI_CH_k_CNTXT_0_CHSTATE_SHFT;
-	GSIDBG("Channel state change timeout, curr ch_state=%d\n",
-		ctx->state);
-	GSI_ASSERT();
+	GSIERR("Channel state change timeout, ch=%lu op=%u curr ch_state=%u\n",
+		chan_hdl, op, ctx->state);
 }
 
 static void gsi_handle_ch_ctrl(int ee)
@@ -2888,7 +2887,8 @@ int gsi_start_channel(unsigned long chan_hdl)
 	if (ctx->evtr->props.intf == GSI_EVT_CHTYPE_GPI_EV &&
 		val != GSI_INTR_IRQ) {
 		GSIERR("GSI_EE_n_CNTXT_INTSET_OFFS %d\n", val);
-		BUG();
+		mutex_unlock(&gsi_ctx->mlock);
+		return -GSI_STATUS_UNSUPPORTED_OP;
 	}
 
 	gsi_ctx->ch_dbg[chan_hdl].ch_start++;
@@ -2910,9 +2910,10 @@ int gsi_start_channel(unsigned long chan_hdl)
 		 * Hardware returned unexpected status, unexpected
 		 * hardware state.
 		 */
-		GSIERR("chan=%lu timed out, unexpected state=%u\n",
+		GSIERR("chan=%lu start timed out, unexpected state=%u\n",
 			chan_hdl, ctx->state);
-		GSI_ASSERT();
+		mutex_unlock(&gsi_ctx->mlock);
+		return -GSI_STATUS_BAD_STATE;
 	}
 
 	GSIDBG("GSI Channel=%lu Start success\n", chan_hdl);
@@ -2972,7 +2973,8 @@ int gsi_stop_channel(unsigned long chan_hdl)
 	if (ctx->evtr->props.intf == GSI_EVT_CHTYPE_GPI_EV &&
 		val != GSI_INTR_IRQ) {
 		GSIERR("GSI_EE_n_CNTXT_INTSET_OFFS %d\n", val);
-		BUG();
+		mutex_unlock(&gsi_ctx->mlock);
+		return -GSI_STATUS_UNSUPPORTED_OP;
 	}
 
 	gsi_ctx->ch_dbg[chan_hdl].ch_stop++;
@@ -2998,8 +3000,6 @@ int gsi_stop_channel(unsigned long chan_hdl)
 			GSIERR("MSM8998 workaround for gsi firmware: avoiding "
 			       "kernel panic for already not allocated CH.\n");
 			res = GSI_STATUS_SUCCESS;
-		} else {
-			BUG();
 		}
 
 		goto free_lock;
@@ -3161,9 +3161,12 @@ revrfy_chnlstate:
 		}
 		/*
 		 * Hardware returned incorrect state, unexpected
-		 * hardware state.
+		 * hardware state. Do not panic the whole system here:
+		 * during modem SSR/shutdown the GSI firmware may already
+		 * be gone and the caller can handle an error.
 		 */
-		GSI_ASSERT();
+		mutex_unlock(&gsi_ctx->mlock);
+		return -GSI_STATUS_BAD_STATE;
 	}
 
 	/* Hardware issue fixed from GSI 2.0 and no need for the WA */
@@ -3252,7 +3255,8 @@ int gsi_dealloc_channel(unsigned long chan_hdl)
 			GSIERR("chan_hdl=%lu unexpected state=%u\n", chan_hdl,
 					ctx->state);
 			/* Hardware returned incorrect value */
-			GSI_ASSERT();
+			mutex_unlock(&gsi_ctx->mlock);
+			return -GSI_STATUS_BAD_STATE;
 		}
 
 		mutex_unlock(&gsi_ctx->mlock);
