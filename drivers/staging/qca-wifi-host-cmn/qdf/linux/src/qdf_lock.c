@@ -233,6 +233,19 @@ QDF_STATUS qdf_mutex_release(qdf_mutex_t *lock)
 }
 qdf_export_symbol(qdf_mutex_release);
 
+/*
+ * 系统正在走 suspend 流程时，wifi 再取/放 wakelock 是没有意义的：
+ * wakeup_source_deactivate() 会给 combined_event_count 记一次已注册事件，
+ * pm_wakeup_pending() 看到“有新唤醒事件”就立刻 abort suspend，
+ * 表现就是灭屏后每次挂起都被顶回来、深度睡眠时间一直是 0。
+ * 这段时间内既不注册也不延长唤醒事件（release 仍然照常调用 __pm_relax，
+ * 源没被激活时它自己会忽略）。
+ */
+static inline bool qdf_is_system_suspending(void)
+{
+	return pm_suspend_target_state != PM_SUSPEND_ON;
+}
+
 /**
  * qdf_wake_lock_name() - This function returns the name of the wakelock
  * @lock: Pointer to the wakelock
@@ -307,6 +320,9 @@ qdf_export_symbol(qdf_wake_lock_create);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 0))
 QDF_STATUS qdf_wake_lock_acquire(qdf_wake_lock_t *lock, uint32_t reason)
 {
+	if (qdf_is_system_suspending())
+		return QDF_STATUS_SUCCESS;
+
 	host_diag_log_wlock(reason, qdf_wake_lock_name(lock),
 			    WIFI_POWER_EVENT_DEFAULT_WAKELOCK_TIMEOUT,
 			    WIFI_POWER_EVENT_WAKELOCK_TAKEN);
@@ -334,6 +350,9 @@ qdf_export_symbol(qdf_wake_lock_acquire);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
 QDF_STATUS qdf_wake_lock_timeout_acquire(qdf_wake_lock_t *lock, uint32_t msec)
 {
+	if (qdf_is_system_suspending())
+		return QDF_STATUS_SUCCESS;
+
 	pm_wakeup_ws_event(lock->priv, msec, true);
 	return QDF_STATUS_SUCCESS;
 }

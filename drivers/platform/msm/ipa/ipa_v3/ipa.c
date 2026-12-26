@@ -23,6 +23,7 @@
 #include <linux/msm-bus-board.h>
 #include <linux/netdevice.h>
 #include <linux/delay.h>
+#include <linux/suspend.h>
 #include <linux/msm_gsi.h>
 #include <linux/time.h>
 #include <linux/hashtable.h>
@@ -5367,6 +5368,17 @@ void ipa3_dec_client_disable_clks_no_block(
 		&ipa_dec_clients_disable_clks_on_wq_work, 0);
 }
 
+/*
+ * 系统正在走 suspend 流程时，IPA 再注册唤醒事件只会把这次挂起顶回来：
+ * wakeup_source_deactivate() 会往 combined_event_count 记一次已注册事件，
+ * pm_wakeup_pending() 看到“有新唤醒事件/有未完成唤醒”就直接 abort suspend。
+ * IPA 的唤醒锁只是给数据路径催时钟用的，suspend 过程中没有意义。
+ */
+static inline bool ipa3_system_suspending(void)
+{
+	return pm_suspend_target_state != PM_SUSPEND_ON;
+}
+
 /**
  * ipa3_inc_acquire_wakelock() - Increase active clients counter, and
  * acquire wakelock if necessary
@@ -5380,7 +5392,8 @@ void ipa3_inc_acquire_wakelock(void)
 
 	spin_lock_irqsave(&ipa3_ctx->wakelock_ref_cnt.spinlock, flags);
 	ipa3_ctx->wakelock_ref_cnt.cnt++;
-	if (ipa3_ctx->wakelock_ref_cnt.cnt == 1)
+	if (ipa3_ctx->wakelock_ref_cnt.cnt == 1 &&
+	    !ipa3_system_suspending())
 		__pm_stay_awake(ipa3_ctx->w_lock);
 	IPADBG_LOW("active wakelock ref cnt = %d\n",
 		ipa3_ctx->wakelock_ref_cnt.cnt);
