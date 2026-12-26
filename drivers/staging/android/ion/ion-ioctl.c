@@ -66,9 +66,8 @@ static unsigned int ion_ioctl_dir(unsigned int cmd)
 long ion_legacy_cache_ioctl(unsigned int cmd, ion_user_handle_t handle,
 			    int fd, unsigned int offset, unsigned int length)
 {
-	struct dma_buf *dmabuf;
+	struct dma_buf *dmabuf = NULL;
 	enum dma_data_direction direction;
-	int buffer_fd = fd >= 0 ? fd : handle;
 	int ret;
 
 	switch (cmd) {
@@ -85,13 +84,29 @@ long ion_legacy_cache_ioctl(unsigned int cmd, ion_user_handle_t handle,
 		return -ENOTTY;
 	}
 
-	dmabuf = dma_buf_get(buffer_fd);
-	if (IS_ERR(dmabuf))
-		return PTR_ERR(dmabuf);
+	/*
+	 * 4.4 的 qdgralloc 把分配拿到的 handle 放在 flush_data.handle，把 ion
+	 * 设备 fd 放在 flush_data.fd；4.4 内核在 handle > 0 时只按 handle 找
+	 * 缓冲，根本不看 fd。新内核的旧 ABI 里 handle 本身就是 dmabuf fd，所以
+	 * 这里必须优先认 handle，fd 只作为兜底，否则会拿 ion 设备 fd 去
+	 * dma_buf_get()，直接 -EINVAL。
+	 */
+	if (handle > 0)
+		dmabuf = dma_buf_get(handle);
+	if (IS_ERR_OR_NULL(dmabuf) && fd >= 0)
+		dmabuf = dma_buf_get(fd);
+	if (IS_ERR_OR_NULL(dmabuf))
+		return IS_ERR(dmabuf) ? PTR_ERR(dmabuf) : -EINVAL;
 
+	/*
+	 * gralloc 常按对上/对齐后的尺寸算区间，可能比 dmabuf 实际大小大一点。
+	 * 4.4 内核不做这个上限检查，这里不返回 -EINVAL，退化成整块刷一遍。
+	 */
 	if (offset > dmabuf->size || length > dmabuf->size - offset) {
-		ret = -EINVAL;
-		goto out;
+		pr_info_ratelimited("%s: range 0x%x+0x%x beyond 0x%zx, flush whole buffer\n",
+				    __func__, offset, length, dmabuf->size);
+		offset = 0;
+		length = dmabuf->size;
 	}
 
 	ret = dma_buf_begin_cpu_access_partial(dmabuf, direction, offset,
@@ -99,7 +114,13 @@ long ion_legacy_cache_ioctl(unsigned int cmd, ion_user_handle_t handle,
 	if (!ret)
 		ret = dma_buf_end_cpu_access_partial(dmabuf, direction, offset,
 						     length);
-out:
+	if (ret) {
+		/* 部分区间同步不被支持时退化成整块同步 */
+		ret = dma_buf_begin_cpu_access(dmabuf, direction);
+		if (!ret)
+			ret = dma_buf_end_cpu_access(dmabuf, direction);
+	}
+
 	dma_buf_put(dmabuf);
 	return ret;
 }
