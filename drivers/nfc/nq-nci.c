@@ -76,6 +76,9 @@ struct nqx_dev {
 	uint8_t			cold_reset_status;
 	spinlock_t		irq_enabled_lock;
 	unsigned int		count_irq;
+	/* NFC IRQ 唤醒窗口续期保护（防止 IRQ 轮询把系统钉在 awake） */
+	unsigned long		nqx_wakeup_last_j;
+	unsigned int		nqx_wakeup_renew;
 	/* NFC_IRQ Count */
 	unsigned int		dev_ref_count;
 	/* Initial CORE RESET notification */
@@ -149,8 +152,28 @@ static irqreturn_t nqx_dev_irq_handler(int irq, void *dev_id)
 	struct nqx_dev *nqx_dev = dev_id;
 	unsigned long flags;
 
-	if (device_may_wakeup(&nqx_dev->client->dev))
-		pm_wakeup_event(&nqx_dev->client->dev, WAKEUP_SRC_TIMEOUT);
+	/*
+	 * 只有 MW 侧真的把 NFC 打开时才让这个中断延长唤醒窗口。
+	 * NFC 关闭时 HAL 仍会轮询 IRQ，如果每次中断都续 2s 窗口，
+	 * wakeup 的 in-progress 计数就永远回不到 0，系统将永远无法 suspend。
+	 * 另外即使 NFC 开着，连续续期也封顶，避免异常中断把系统钉住；
+	 * 真正读到数据时（nfc_read 返回 >0）会把计数清零。
+	 */
+	if (device_may_wakeup(&nqx_dev->client->dev) && nqx_dev->nfc_enabled) {
+		if (time_after(jiffies, nqx_dev->nqx_wakeup_last_j +
+			       msecs_to_jiffies(WAKEUP_SRC_TIMEOUT)))
+			nqx_dev->nqx_wakeup_renew = 0;
+		nqx_dev->nqx_wakeup_last_j = jiffies;
+		if (nqx_dev->nqx_wakeup_renew < 16) {
+			nqx_dev->nqx_wakeup_renew++;
+			pm_wakeup_event(&nqx_dev->client->dev,
+					WAKEUP_SRC_TIMEOUT);
+		} else if (nqx_dev->nqx_wakeup_renew == 16) {
+			nqx_dev->nqx_wakeup_renew++;
+			dev_info(&nqx_dev->client->dev,
+				 "irq rate too high, stop extending wakelock\n");
+		}
+	}
 
 	nqx_disable_irq(nqx_dev);
 	spin_lock_irqsave(&nqx_dev->irq_enabled_lock, flags);
@@ -348,6 +371,8 @@ static ssize_t nfc_read(struct file *filp, char __user *buf,
 		ret = -EFAULT;
 		goto err;
 	}
+	if (ret > 0)
+		nqx_dev->nqx_wakeup_renew = 0;
 	mutex_unlock(&nqx_dev->read_mutex);
 	return ret;
 
