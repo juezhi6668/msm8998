@@ -951,6 +951,69 @@ void pm_system_irq_wakeup(unsigned int irq_number)
 	}
 }
 
+/*
+ * 移植环境下 combined_event_count 的低 16 位（wakeup 事件的 in-progress 计数）
+ * 可能被卡在非 0 值。这时读 /sys/power/wakeup_count 会永远阻塞，
+ * SystemSuspend 就一直无法进入 autosuspend，表现就是永远进不了深度睡眠。
+ *
+ * 正常情况下 in-progress 计数非 0 必然意味着有 wakeup source 处于 active，
+ * 所以只要能确认“没有任何 active 的 source”，就可以安全地把卡住的低位清零，
+ * 已注册事件计数（高位）保持不变。
+ */
+static void pm_wakeup_clear_stuck_inpr(void)
+{
+	struct wakeup_source *ws;
+	unsigned int cnt, inpr;
+	int srcuidx, old;
+
+	split_counters(&cnt, &inpr);
+	if (!inpr)
+		return;
+
+	srcuidx = srcu_read_lock(&wakeup_srcu);
+	{
+		static unsigned long last_j;
+		bool found = false;
+
+		if (time_after(jiffies, last_j + 300 * HZ)) {
+			last_j = jiffies;
+			list_for_each_entry_rcu(ws, &wakeup_sources, entry) {
+				if (!ws->active)
+					continue;
+				if (!found)
+					pr_info("PM: active wakeup sources (inpr=%u):",
+						inpr);
+				found = true;
+				pr_cont(" %s(ac=%u)", ws->name,
+					ws->active_count);
+			}
+			if (found)
+				pr_cont("\n");
+		} else {
+			list_for_each_entry_rcu(ws, &wakeup_sources, entry)
+				if (ws->active) {
+					found = true;
+					break;
+				}
+		}
+
+		if (found) {
+			srcu_read_unlock(&wakeup_srcu, srcuidx);
+			return;
+		}
+	}
+	srcu_read_unlock(&wakeup_srcu, srcuidx);
+
+	do {
+		old = atomic_read(&combined_event_count);
+		if (!(old & MAX_IN_PROGRESS))
+			return;
+	} while (atomic_cmpxchg(&combined_event_count, old,
+				old & ~MAX_IN_PROGRESS) != old);
+
+	pr_info("PM: cleared stuck wakeup in-progress counter (%u)\n", inpr);
+}
+
 /**
  * pm_get_wakeup_count - Read the number of registered wakeup events.
  * @count: Address to store the value at.
@@ -966,6 +1029,8 @@ void pm_system_irq_wakeup(unsigned int irq_number)
 bool pm_get_wakeup_count(unsigned int *count, bool block)
 {
 	unsigned int cnt, inpr;
+
+	pm_wakeup_clear_stuck_inpr();
 
 	if (block) {
 		DEFINE_WAIT(wait);
@@ -1001,6 +1066,8 @@ bool pm_save_wakeup_count(unsigned int count)
 {
 	unsigned int cnt, inpr;
 	unsigned long flags;
+
+	pm_wakeup_clear_stuck_inpr();
 
 	events_check_enabled = false;
 	raw_spin_lock_irqsave(&events_lock, flags);
