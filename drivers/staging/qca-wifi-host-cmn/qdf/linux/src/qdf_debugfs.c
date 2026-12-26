@@ -37,10 +37,23 @@ static qdf_dentry_t qdf_debugfs_root;
 
 QDF_STATUS qdf_debugfs_init(void)
 {
-	qdf_debugfs_root = debugfs_create_dir(KBUILD_MODNAME, NULL);
+	/* 重复初始化时直接返回，避免同一个目录被反复创建 */
+	if (qdf_debugfs_root)
+		return QDF_STATUS_SUCCESS;
 
-	if (!qdf_debugfs_root)
-		return QDF_STATUS_E_FAILURE;
+	qdf_debugfs_root = debugfs_create_dir(KBUILD_MODNAME, NULL);
+	if (!qdf_debugfs_root) {
+		/*
+		 * debugfs_create_dir() 在本内核里遇到同名目录已存在等情况会直接
+		 * 返回 NULL（不是错误指针）。这里不能把 debugfs 当成致命依赖，
+		 * 否则 hdd 整个模块初始化失败、wlan0 永远不会出现。
+		 * 降级为：后续 debugfs 文件建在 debugfs 根目录下。
+		 */
+		QDF_TRACE(QDF_MODULE_ID_QDF, QDF_TRACE_LEVEL_ERROR,
+			  "debugfs dir %s unavailable, continue without wlan debugfs",
+			  KBUILD_MODNAME);
+		return QDF_STATUS_SUCCESS;
+	}
 
 	return QDF_STATUS_SUCCESS;
 }
